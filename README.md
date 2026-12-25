@@ -18,6 +18,6 @@
 
 练习中的库和测试由读者按步骤创建，参考答案目录 reference/ 待后续整理。easystl/ 与 easypool/ 保持独立，测试和短实验共用 test/Makefile，根目录汇总入口在阶段八建立。
 
-当前已重新建立标准工具实验 test/storage_lifetime.cpp 和共用 test/Makefile。执行 `make -C test run`，或显式选择 `make -C test NAME=storage_lifetime run`，编译并运行空间分配与对象构造的三个对照过程；只构建时使用 `make -C test`。尚未重新实现 easystl 或 easypool，实验结果不计为容器功能验收。实际进度与历史验证见 RECORD.md。
+作者在编写教程的同时补习 C++，用短实验核对文中的例子。目前已有标准工具实验 test/storage_lifetime.cpp 和共用 test/Makefile。执行 `make -C test run`，或显式选择 `make -C test NAME=storage_lifetime run`，编译并运行空间分配与对象构造的三个对照过程；只构建时使用 `make -C test`。尚未重新实现 easystl 或 easypool，实验结果不计为容器功能验收。实际进度与历史验证见 RECORD.md。
 
 旧版源码、测试与教程保存在 Git 提交 `f18416a` 中。可用 `git show f18416a:known-issues.md` 查阅旧问题，实施对应功能时设置回归。
