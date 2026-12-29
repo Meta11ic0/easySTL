@@ -23,9 +23,9 @@ STL 是 Standard Template Library（标准模板库）的简称。入门时，�
 
 例如，创建 std::vector 后，可以通过迭代器把其中一段元素交给排序算法，并指定比较规则。调用者无需逐次安排内存申请、元素搬移和析构，但仍可以查询容量、定制比较规则或选择分配器。相关组件可对照 [SGI STL 文档目录](https://stl.boost.org/table_of_contents.html)。
 
-STL 也不等于整个 C++标准库；标准库还包含输入输出、并发等其他部分，完整分类见标准草案的 [标准库组成](https://eel.is/c++draft/library.general)。
+STL 也不等于整个 C++标准库；标准库还包含输入输出、并发等其他部分，完整分类见标准草案的 [标准库组成](https://timsong-cpp.github.io/cppwp/n4861/library.general)。
 
-从 vector 开始，可以用一次追加观察空间申请、元素构造和扩容。前期先用标准分配器，随后自己实现迭代器、iterator_traits 和普通分配器。最后编写独立内存池，实现简化 allocator_traits 并验证两者能否配合。基础算法按需练习，函数对象和栈适配器暂不单独实现。八个阶段的顺序见 1.3。
+从 vector 开始，可以用一次追加观察空间申请、元素构造和扩容。前期先用标准分配器，随后自己实现迭代器、iterator_traits 和普通分配器。最后编写独立内存池，实现简化 allocator_traits 并验证两者能否配合。基础算法按需练习，函数对象和栈适配器暂不单独实现。八个阶段的顺序见 1.3。这里出现陌生概念看不明白没关系，跟着文档往下走就行了。
 
 本项目通过命名空间区分自制组件与标准库：自制容器写作 `easystl::vector`，标准库容器写作 `std::vector`。后文讨论自制实现时简称 vector，对照两者时写完整名称。自制容器的头文件为 easystl/include/vector.h，标准库头文件仍为 `<vector>`。string 指 std::string，`vector<T>` 中的 T 表示元素类型。自制算法与迭代器工具也放在 easystl 命名空间中，采用 copy、fill、distance 等名称。
 
@@ -58,7 +58,7 @@ push_back 在末尾追加元素，insert 在指定位置插入，erase 删除指
 | erase 删除元素 | 把后面的元素向前调整，销毁多出的尾部对象，并减少元素数量 |
 | names 离开作用域 | 销毁仍然保存在容器中的元素，再释放容器持有的存储空间 |
 
-表中的修改操作可对照 C++标准草案的 [std::vector 修改操作](https://eel.is/c++draft/vector.modifiers)。中途失败时的清理会在后续实现中逐步处理。
+表中的修改操作可对照 C++标准草案的 [std::vector 修改操作](https://timsong-cpp.github.io/cppwp/n4861/vector.modifiers)。中途失败时的清理会在后续实现中逐步处理。
 
 回看 names 从创建到第二次 push_back 的状态，观察预留空间与构造元素的区别：
 
@@ -69,7 +69,7 @@ push_back 在末尾追加元素，insert 在指定位置插入，erase 删除指
 | 第一次 push_back 成功后 | 1个，保存 "Alice" | 继续使用预留的空间 |
 | 第二次 push_back 成功后 | 2个，保存 "Alice"、"Bob" | 继续使用预留的空间 |
 
-已构造的元素数量称为 size，已分配空间最多能容纳的元素数量称为容量（capacity）。reserve(4) 保证容量至少为4，不保证恰好为4，可对照标准草案的 [std::vector 容量操作](https://eel.is/c++draft/vector.capacity)。下面假设这次容量为4，画出第二次 push_back 之后、insert 之前的状态：
+已构造的元素数量称为 size，已分配空间最多能容纳的元素数量称为容量（capacity）。reserve(4) 保证容量至少为4，不保证恰好为4，可对照标准草案的 [std::vector 容量操作](https://timsong-cpp.github.io/cppwp/n4861/vector.capacity)。下面假设这次容量为4，画出第二次 push_back 之后、insert 之前的状态：
 
 ```text
 存储：[string("Alice")] [string("Bob")] [空位] [空位]
@@ -96,7 +96,7 @@ vector 连续存放元素。现有空间放不下新增元素时，需要申请�
 | 使用时遇到的问题 | 对应职责 |
 | --- | --- |
 | 空间不够，或整块空间不再需要 | 分配器负责申请和释放存储空间 |
-| 在空位增加元素，或移除已有元素 | 对象工具负责构造和析构 |
+| 在空位增加元素，或移除已有元素 | `vector` 在已分配的位置构造对象，或销毁已有对象 |
 | 从数组、链表或输入流读取一段元素 | 迭代器描述当前位置、结束条件和可用的遍历方式 |
 | 已有元素需要复制值、填充或调整位置 | 算法负责赋值和交换 |
 | 一次追加或插入需要配合以上多个动作 | vector 记录元素数量和容量，安排操作顺序，并负责销毁元素和释放内存 |
@@ -113,7 +113,7 @@ vector 连续存放元素。现有空间放不下新增元素时，需要申请�
 
 例如，先创建 `std::allocator<std::string> alloc`，再调用 `alloc.allocate(4)`，保存返回的地址 p。此时得到的是能容纳4个字符串的空间，没有构造字符串元素。
 
-随后调用 `std::construct_at(p, "Alice")`，才会在第一个位置创建字符串对象。用完后，先调用 `std::destroy_at(p)` 销毁这个对象，再调用 `alloc.deallocate(p, 4)` 归还整块空间。虽然只构造了1个元素，归还时仍传原来申请的数量4。标准分配器的规定可对照 [allocator 成员操作](https://eel.is/c++draft/allocator.members)。
+随后调用 `std::construct_at(p, "Alice")`，才会在第一个位置创建字符串对象。用完后，先调用 `std::destroy_at(p)` 销毁这个对象，再调用 `alloc.deallocate(p, 4)` 归还整块空间。虽然只构造了1个元素，归还时仍传原来申请的数量4。标准分配器的规定可对照 [allocator 成员操作](https://timsong-cpp.github.io/cppwp/n4861/allocator.members)。
 
 #### 1.2.4 可选短实验：先分配空间，再按需构造对象
 
