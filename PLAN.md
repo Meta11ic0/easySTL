@@ -103,13 +103,17 @@ vector 连续存放元素。现有空间放不下新增元素时，需要申请�
 
 #### 1.2.3 用标准工具分别管理空间与对象
 
-本项目使用 `<memory>` 中的三个标准工具，分别管理存储空间和元素对象。标准库实现可以通过分配器工具间接调用它们，具体调用路径取决于实现。
+沿用前面删除 "Bob" 再追加 "Carol" 的例子。删除 "Bob" 时，`vector` 只需销毁第二个位置上的字符串对象。追加 "Carol" 时，它可以在原位置构造新对象。这两步都不需要向分配器申请或归还空间。
 
-| 工具 | 负责什么 |
+在本项目前五个阶段，我们会用 `<memory>` 中的三个工具实现 `easystl::vector` 的这些操作。
+
+| `vector` 要做什么 | 使用的工具 |
 | --- | --- |
-| `std::allocator<T>` | 通过 allocate 申请能容纳指定数量 T 元素的空间，通过 deallocate 归还空间 |
-| `std::construct_at` | 在已分配空间的指定地址构造一个对象 |
-| `std::destroy_at` | 销毁指定地址上的对象，不释放存储空间 |
+| 申请或归还整块存储空间 | 调用标准分配器 `std::allocator<T>` 的 `allocate` 或 `deallocate` |
+| 在空位构造一个元素 | 调用 `std::construct_at`，传入目标地址和构造所需的参数 |
+| 销毁一个元素，保留它占用的空间 | 调用 `std::destroy_at`，传入该元素的地址 |
+
+`std::vector` 也要分别管理空间和元素，具体调用哪些函数取决于标准库实现。
 
 例如，先创建 `std::allocator<std::string> alloc`，再调用 `alloc.allocate(4)`，保存返回的地址 p。此时得到的是能容纳4个字符串的空间，没有构造字符串元素。
 
@@ -119,13 +123,17 @@ vector 连续存放元素。现有空间放不下新增元素时，需要申请�
 
 在 test/ 中创建 storage_lifetime.cpp，目录不存在时先创建。这个独立程序只用标准库。用 `<vector>` 创建容器，`<memory>` 提供上节的三个工具，`<iostream>` 用来输出计数。
 
-为了在对象销毁后仍能看到总次数，在 `struct Tracked` 中定义 `inline static int constructions = 0;` 和同样的 `destructions`。`static` 让所有对象共享计数，`inline` 允许在类内直接定义静态变量。默认构造函数 `Tracked()` 和析构函数 `~Tracked() noexcept` 各自递增对应的计数。这里的 `noexcept` 表示异常不能传出析构函数。
+为 4 个对象预留空间时，会同时构造 4 个对象吗？为了看清每一步实际构造和销毁了多少个对象，我们定义一个结构体 `Tracked`，用它记录默认构造函数和析构函数各被调用了多少次。
+
+每轮实验结束时，所有对象都已销毁，我们还要读取这一轮的累计次数。因此，在 `struct Tracked` 中定义两个静态数据成员 `inline static int constructions = 0;` 和 `inline static int destructions = 0;`。`static` 让所有 `Tracked` 对象共享这两个计数器。它们独立于各个对象存在，最后一个对象销毁后仍可读取。`inline` 允许直接在类内定义这两个计数器。
+
+每次调用默认构造函数 `Tracked()`，就给 `constructions` 加一。每次调用析构函数 `~Tracked() noexcept`，就给 `destructions` 加一。这里的 `noexcept` 表示异常不能传出析构函数。
 
 在 main 中分别完成下面三个过程。每轮开始前，确认上一轮的对象都已销毁，再通过 `Tracked::constructions` 和 `Tracked::destructions` 把计数归零。
 
 - 给空的 `std::vector<Tracked>` 调用 `reserve(4)`，比较调用前后的 size 和 capacity，再让容器离开作用域。
 - 用 `new Tracked[4]` 创建数组，再用 `delete[]` 销毁数组并归还空间。
-- 用 `std::allocator<Tracked> alloc` 申请4个位置，记返回的指针为 p。在 p 和 `p + 1` 处分别调用 `std::construct_at`，再依次对这两个对象调用 `std::destroy_at`，最后归还整块空间。`p + 1` 前进一个 Tracked 的大小，指向第二个位置。
+- 手动模拟 `vector` 有 4 个位置、只存放 2 个元素的情况。创建分配器 `std::allocator<Tracked> alloc`，用 `auto p = alloc.allocate(4);` 申请 4 个位置。`p` 指向第一个位置，`p + 1` 指向第二个位置。分别调用 `std::construct_at(p)` 和 `std::construct_at(p + 1)`。此时相当于 `size() == 2`、`capacity() == 4`。清理时，只对这两个对象调用 `std::destroy_at`，再用 `alloc.deallocate(p, 4)` 归还全部 4 个位置。
 
 按表中的时机打印并检查计数。先用 bool 变量保存检查结果，完成本轮清理后再决定是否返回非零。
 
