@@ -127,19 +127,21 @@ vector 连续存放元素。现有空间放不下新增元素时，需要申请�
 
 每轮实验结束时，所有对象都已销毁，我们还要读取这一轮的累计次数。因此，在 `struct Tracked` 中定义两个静态数据成员 `inline static int constructions = 0;` 和 `inline static int destructions = 0;`。`static` 让所有 `Tracked` 对象共享这两个计数器。它们独立于各个对象存在，最后一个对象销毁后仍可读取。`inline` 允许直接在类内定义这两个计数器。
 
-每次调用默认构造函数 `Tracked()`，就给 `constructions` 加一。每次调用析构函数 `~Tracked() noexcept`，就给 `destructions` 加一。这里的 `noexcept` 表示异常不能传出析构函数。
+每次调用默认构造函数 `Tracked()`，就给 `constructions` 加一。每次调用析构函数 `~Tracked() noexcept`，就给 `destructions` 加一。这里的 `noexcept` 表示异常不能传出析构函数。不写它时，析构函数默认也是这样，写出来只是为了提醒。
 
-在 main 中分别完成下面三个过程。每轮开始前，确认上一轮的对象都已销毁，再通过 `Tracked::constructions` 和 `Tracked::destructions` 把计数归零。
+在 main 中分三轮完成下面三个过程。第一轮用 `std::vector` 回答开头的问题。第二轮用 `new Tracked[4]` 作对照。前面说过，new 数组分配空间后立即构造全部对象，这一轮会看到构造次数变成 4，也说明计数器确实会计数。第三轮用 1.2.3 的三个工具，手动完成 `vector` 内部的工作。
 
-- 给空的 `std::vector<Tracked>` 调用 `reserve(4)`，比较调用前后的 size 和 capacity，再让容器离开作用域。
+从第二轮起，每轮开始前先看上一轮结束时两个计数是否相等，确认对象都已销毁，再把计数归零。这时没有 Tracked 对象可用，访问计数器要写成 `Tracked::constructions`，也就是 `类名::成员名`，`::` 前面是计数器所属的类。
+
+- 给空的 `std::vector<Tracked>` 调用 `reserve(4)`，比较调用前后的 size 和 capacity，调用后 size 仍为0、capacity 至少为4，再让容器离开作用域。
 - 用 `new Tracked[4]` 创建数组，再用 `delete[]` 销毁数组并归还空间。
-- 手动模拟 `vector` 有 4 个位置、只存放 2 个元素的情况。创建分配器 `std::allocator<Tracked> alloc`，用 `auto p = alloc.allocate(4);` 申请 4 个位置。`p` 指向第一个位置，`p + 1` 指向第二个位置。分别调用 `std::construct_at(p)` 和 `std::construct_at(p + 1)`。此时相当于 `size() == 2`、`capacity() == 4`。清理时，只对这两个对象调用 `std::destroy_at`，再用 `alloc.deallocate(p, 4)` 归还全部 4 个位置。
+- 手动模拟 `vector` 有 4 个位置、只存放 2 个元素的情况。创建分配器 `std::allocator<Tracked> alloc`，用 `Tracked* p = alloc.allocate(4);` 申请 4 个位置。allocate 返回的地址类型是 `Tracked*`，`p` 指向第一个位置，`p + 1` 指向第二个位置。分别调用 `std::construct_at(p)` 和 `std::construct_at(p + 1)`，不传构造参数时调用的是默认构造函数。此时相当于 `size() == 2`、`capacity() == 4`。清理时，只对这两个对象调用 `std::destroy_at`，再用 `alloc.deallocate(p, 4)` 归还全部 4 个位置。
 
-按表中的时机打印并检查计数。先用 bool 变量保存检查结果，完成本轮清理后再决定是否返回非零。
+按表中的时机打印并检查计数，先用 bool 变量保存检查结果。清理会改变计数，所以要在清理前检查。检查失败时也不能立即 return，否则第二、三轮还没执行的 `delete[]` 或 `alloc.deallocate` 会被跳过，空间无法归还。完成本轮清理后，再根据保存的结果决定是否返回非零。
 
 | 观察时机 | 默认构造次数 | 析构次数 |
 | --- | --- | --- |
-| 空 std::vector 调用 reserve(4) 后，size 为0、capacity 至少为4 | 0 | 0 |
+| 空 std::vector 调用 reserve(4) 后 | 0 | 0 |
 | 空容器离开作用域后 | 0 | 0 |
 | new Tracked[4] 后 | 4 | 0 |
 | delete[] 后 | 4 | 4 |
@@ -147,9 +149,11 @@ vector 连续存放元素。现有空间放不下新增元素时，需要申请�
 | 两次 construct_at 后 | 2 | 0 |
 | 两次 destroy_at 后 | 2 | 2 |
 
-最后一行的两个对象都已销毁，但还需调用 `alloc.deallocate(p, 4)` 归还整块存储。只销毁构造成功的对象，不读取未构造或已销毁的位置。
+最后一行的两个对象都已销毁，但还需调用 `alloc.deallocate(p, 4)` 归还整块存储。这一步不会改变计数，所以表中没有对应的行。不读取未构造或已销毁的位置。
 
-从项目根目录可以先运行 `g++ -std=c++20 -Wall -Wextra -Wpedantic test/storage_lifetime.cpp -o /tmp/storage_lifetime && /tmp/storage_lifetime`。建立共用的 test/Makefile 时，让 `NAME` 选择 `test/$(NAME).cpp`，把程序生成到 `build/$(NAME)`，由 run 目标运行它。以后用 `make -C test NAME=storage_lifetime run` 选择这个实验。
+从项目根目录可以先运行 `g++ -std=c++20 -Wall -Wextra -Wpedantic test/storage_lifetime.cpp -o /tmp/storage_lifetime && /tmp/storage_lifetime`。
+
+后面的实验和测试也放在 test/ 下，可以共用一个 test/Makefile，在这里或阶段一创建第一个测试程序时建立。`make -C test` 会先进入 test/，所以 Makefile 里的路径相对 test/ 来写。让 `NAME` 选择同名的 `$(NAME).cpp`，把程序生成到 `../build/$(NAME)`，对应根目录下的 `test/$(NAME).cpp` 和 `build/$(NAME)`。根目录下还没有 build/ 时，让 Makefile 先执行 `mkdir -p ../build`。由 run 目标构建并运行选中的程序，以后用 `make -C test NAME=storage_lifetime run` 选择这个实验。
 
 这个实验可以选做。阶段一会结合容器操作讲解构造中途失败时的清理。
 
@@ -452,7 +456,7 @@ reserve 从下标0连续复制，守卫记一个成功数量就够了。这里�
 
 用 `v.at(v.size())` 检查 `std::out_of_range`。若 `v.max_size()` 小于 `std::numeric_limits<std::size_t>::max()`，再请求 `v.reserve(v.max_size() + 1)`，检查 `std::length_error` 以及原内容、地址、数量和容量。别用实际申请上限大小的内存来模拟分配失败。
 
-短实验的 Tracked 只统计默认构造。即使直接复制对象，默认构造次数也不会增加。测试追加时还要给复制构造单独计数。先创建一个具名对象 x，再向已预留空间的空容器追加 x，存活数应从1变成2。删除末项后应回到1。再追加一次，让容器先离开作用域，检查只剩 x 存活。阶段三需要观察赋值时再加赋值计数，阶段五再区分移动构造和移动赋值。
+在 test/vector_test.cpp 中再定义一个测试类型 Tracked，写法见 1.2.4 的短实验，没做过也能照那里的说明来写。它用静态计数器记录默认构造和析构的次数。复制对象不会调用默认构造，所以还要给复制构造单独计数。存活数 = 默认构造次数 + 复制构造次数 − 析构次数。先创建一个具名对象 x，再向已预留空间的空容器追加 x，存活数应从1变成2。删除末项后应回到1。再追加一次，让容器先离开作用域，检查只剩 x 存活。阶段三需要观察赋值时再加赋值计数，阶段五再区分移动构造和移动赋值。
 
 ##### reserve 复制失败的测试
 
